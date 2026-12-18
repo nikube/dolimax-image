@@ -1,7 +1,7 @@
 # dolimax
 
-`ghcr.io/nikube/dolimax:<tag>` — Dolibarr from git (any tag or branch) on the runtime
-of the official `dolibarr/dolibarr` image, made configurable from the environment.
+`ghcr.io/nikube/dolimax:<tag>` — Dolibarr from git (any tag or branch) on a PHP + Apache
+runtime equivalent to the official `dolibarr/dolibarr` image, made configurable from the environment.
 One image, three independent axes:
 
 | Axis | Where | How |
@@ -45,12 +45,15 @@ Logs of the one-shot steps: `documents/generate-demo.log`, `documents/activate-m
 
 ## Build
 
-The Dolibarr sources come from git, not from the official image: `Dockerfile` takes
-PHP, its extensions and `docker-run.sh` from `BASE_IMAGE` (one official `-php8.2` tag for every
-ref — its entrypoint does not depend on the Dolibarr version) and replaces the code
-with `DOLI_REF` (tag, branch or commit sha) of `DOLI_REPO`. So a release can be built
-the day it is tagged, without waiting for its official image, and a branch or a fork
-builds the same way:
+Nothing comes from the official image any more. `Dockerfile` starts from
+`php:${PHP_VERSION}-apache-bookworm` (8.2 by default, the latest patch at each build), installs
+the same extensions and Apache settings as the official image, and adds the code of `DOLI_REF`
+(tag, branch or commit sha) of `DOLI_REPO`. `runtime/` holds the official entrypoint
+(`docker-run.sh`, `docker-init.php`) copied unchanged from
+[Dolibarr/dolibarr-docker](https://github.com/Dolibarr/dolibarr-docker): compare it with upstream
+now and then, its fixes no longer arrive by themselves. A PHP security release only needs a
+rebuild, and a Dolibarr release can be built the day it is tagged; a branch or a fork builds
+the same way:
 
 ```bash
 docker build --build-arg DOLI_REF=22.0.5 -t dolimax:22.0.5 .

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# dolimax — Dolibarr from git (any tag or branch, any repo) on the runtime of the
-# official dolibarr/dolibarr image, made configurable:
+# dolimax — Dolibarr from git (any tag or branch, any repo) on a PHP + Apache runtime
+# equivalent to the official dolibarr/dolibarr image (same entrypoint), made configurable:
 #   DOLI_INIT_DEMO_REALISTIC=1          realistic demo company on first boot
 #   DOLI_EXTRA_MODULES=<spec>,...       modules installed through DMM on every boot
 #                                       (hub name, owner/repo, git URL, spec@ref)
@@ -13,12 +13,15 @@
 #   docker build --build-arg DOLI_REF=22.0.5 .
 #   docker build --build-arg DOLI_REPO=nikube/dolibarr --build-arg DOLI_REF=nikubepack .
 
-# Runtime only (PHP, extensions, docker-run.sh): the official entrypoint is the same
-# file on every published tag and 20+ all run PHP 8.2, so one base serves every ref.
-# Pinned to the -php8.2 variant: the plain tag follows the newest PHP (8.5 since 2026-11-07).
-# ponytail: single base; make it a per-ref build arg in CI if a major needs another PHP.
-ARG BASE_IMAGE=dolibarr/dolibarr:24.0.2-php8.2
-FROM ${BASE_IMAGE}
+# Runtime built here on the official PHP image, no longer on dolibarr/dolibarr: that image
+# stopped rebuilding its -php8.2 tags for 22+ (2026-10-22), so a PHP security release never
+# reached us. The minor tag floats: every build takes the latest 8.2.x patch.
+# The layers below mirror images/<version>/Dockerfile of Dolibarr/dolibarr-docker (7172183),
+# and runtime/ holds its docker-run.sh and docker-init.php unchanged: diff against upstream
+# from time to time, its fixes no longer come by themselves.
+# ponytail: one PHP for every ref; pass PHP_VERSION per matrix entry if a major needs another.
+ARG PHP_VERSION=8.2
+FROM php:${PHP_VERSION}-apache-bookworm
 
 # Dolibarr sources: a tag, a branch or a commit sha of DOLI_REPO.
 ARG DOLI_REPO=Dolibarr/dolibarr
@@ -26,12 +29,77 @@ ARG DOLI_REF=24.0.4
 # Git ref of nikube/DMM to bake (tag or branch): a release tag, bumped with each DMM release.
 ARG DMM_REF=v2.3.1
 
-USER root
-# ftp: Dolibarr FTP module + EDI/backup flows; bcmath: several modules assume it.
-RUN docker-php-ext-install ftp bcmath
+# Defaults read by docker-run.sh (DOLI_VERSION is set by docker-dolimax.sh from the sources).
+ENV DOLI_VERSION_FOR_INIT_DEMO=24.0 \
+    DOLI_INSTALL_AUTO=1 \
+    DOLI_PROD=1 \
+    DOLI_DB_TYPE=mysqli \
+    DOLI_DB_HOST=mysql \
+    DOLI_DB_HOST_PORT=3306 \
+    DOLI_DB_NAME=dolidb \
+    DOLI_DB_SSL=false \
+    DOLI_URL_ROOT=http://localhost \
+    DOLI_AUTH=dolibarr \
+    DOLI_LDAP_HOST=127.0.0.1 \
+    DOLI_LDAP_PORT=389 \
+    DOLI_LDAP_VERSION=3 \
+    DOLI_LDAP_SERVER_TYPE=openldap \
+    DOLI_LDAP_LOGIN_ATTRIBUTE=uid \
+    DOLI_LDAP_DN=ou=users,dc=my-domain,dc=com \
+    DOLI_LDAP_FILTER= \
+    DOLI_LDAP_BIND_DN= \
+    DOLI_LDAP_BIND_PASS= \
+    DOLI_LDAP_DEBUG=false \
+    DOLI_CRON=0 \
+    WWW_USER_ID=33 \
+    WWW_GROUP_ID=33 \
+    PHP_INI_DATE_TIMEZONE=UTC \
+    PHP_INI_MEMORY_LIMIT=256M \
+    PHP_INI_UPLOAD_MAX_FILESIZE=20M \
+    PHP_INI_POST_MAX_SIZE=22M \
+    PHP_INI_ALLOW_URL_FOPEN=0
+
+# PostgreSQL client from pgdg: bookworm ships 15 and pg_dump refuses a newer server.
+ARG PG_MAJOR=18
 # poppler-utils (pdftotext): PortalReturn reads the customers' return forms with it; shell_exec is disabled
 # in this image but exec() is not, which is what the module uses.
-RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /etc/apt/keyrings \
+ && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/pgdg.asc \
+ && echo "deb [signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get dist-upgrade -y \
+ && apt-get install -y --no-install-recommends \
+        libc-client-dev libfreetype6-dev libjpeg62-turbo-dev libkrb5-dev libldap2-dev libldap-common \
+        libpng-dev libpq-dev libxml2-dev libzip-dev libtidy-dev \
+        default-mysql-client postgresql-client-${PG_MAJOR} vim-tiny cron poppler-utils \
+ && rm -rf /var/lib/apt/lists/*
+# ftp: Dolibarr FTP module + EDI/backup flows; bcmath: several modules assume it.
+# imap is compiled from the PHP sources: gone in 8.4 (PECL), to handle the day PHP_VERSION moves.
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+ && docker-php-ext-configure pgsql -with-pgsql \
+ && docker-php-ext-configure ldap --with-libdir=lib/$(gcc -dumpmachine)/ \
+ && docker-php-ext-configure imap --with-kerberos --with-imap-ssl \
+ && docker-php-ext-install -j$(nproc) calendar intl mysqli pdo_mysql gd soap zip tidy opcache \
+        pdo_pgsql pgsql ldap imap ftp bcmath \
+ && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+ && sed -i 's/expose_php = On/expose_php = Off/' "$PHP_INI_DIR/php.ini"
+
+# Safe Apache defaults, as upstream.
+RUN a2disconf serve-cgi-bin \
+ && a2dismod status \
+ && a2dismod -f alias autoindex \
+ && sed -i -e 's/^\(ServerSignature On\)$/#\1/' -e 's/^#\(ServerSignature Off\)$/\1/' -e 's/^\(ServerTokens\) OS$/\1 Prod/' \
+        /etc/apache2/conf-available/security.conf
+
+# docker-run.sh reaches the installer through /var/www/htdocs.
+RUN ln -s /var/www/html /var/www/htdocs \
+ && mkdir -p /var/www/documents /var/www/html/custom /var/www/scripts \
+ && chown www-data:www-data /var/www/documents /var/www/html/custom
+COPY runtime/docker-init.php /var/www/scripts/
+COPY --chmod=755 runtime/docker-run.sh /usr/local/bin/
+EXPOSE 80
+VOLUME /var/www/documents
+VOLUME /var/www/html/custom
 
 # Private ERP: nothing to index. Refuse the usual AI/SEO crawlers and tell the rest not to index.
 COPY block-bots.conf /etc/apache2/conf-enabled/block-bots.conf
@@ -82,7 +150,9 @@ curl -fsSL "https://codeload.github.com/nikube/DMM/tar.gz/${DMM_REF}" | tar -xz 
 mkdir -p /opt/extra-custom
 mv /tmp/dmm/dolimodulemanager /opt/extra-custom/dolimodulemanager
 
-chown -R www-data:www-data /var/www/html /var/www/scripts /opt/extra-custom
+# /var/www/scripts stays root: docker-run.sh runs before-starting.d/* as root at each start,
+# so www-data must not be able to write there.
+chown -R www-data:www-data /var/www/html /opt/extra-custom
 chmod -R u-w /var/www/html
 rm -rf /tmp/src /tmp/dmm /opt/dolimax-install /opt/dolimax-patches
 EOF

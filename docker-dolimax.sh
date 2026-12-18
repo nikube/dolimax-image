@@ -1,13 +1,13 @@
 #!/bin/bash
-# dolimax entrypoint wrapper around the official docker-run.sh.
+# dolimax entrypoint wrapper around the official docker-run.sh (runtime/, copied from upstream).
 # Runs as root before Apache: seeds baked-in modules into custom/. Then a
 # background watcher waits for the install to finish (Apache answering ==
 # install done) and runs the one-shot demo generator, module activation,
 # DMM-driven module installs and cron key storage.
 CUSTOM=/var/www/html/custom
 DOCS=/var/www/documents
-# docker-run.sh compares DOLI_VERSION with the database version; the base image's
-# value is not ours: the sources come from git (version recorded at build time).
+# docker-run.sh compares DOLI_VERSION with the database version: the sources come
+# from git, so the version is the one recorded at build time.
 export DOLI_VERSION="$(cat /etc/dolimax-doli-version)"
 mkdir -p "$CUSTOM"
 # The official image ships custom/ as 555: DMM (and any installer) needs it

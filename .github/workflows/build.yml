@@ -13,8 +13,8 @@ env:
   IMAGE: ghcr.io/nikube/dolimax
 
 jobs:
-  # One image per Dolibarr git tag (sources from git, runtime from the official
-  # image). Extra tags: major (:23) and :latest on the newest stable of the matrix.
+  # One image per Dolibarr git tag (sources from git, runtime built on the
+  # official PHP image). Extra tags: major (:23) and :latest on the newest stable of the matrix.
   # :develop is the head of a branch (nikube/dolibarr@nikubepack), built from the
   # resolved sha so the tag and the content cannot drift apart, and also tagged
   # :develop-<short sha> — deploy that one to avoid the "overwritten tag not
