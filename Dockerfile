@@ -13,14 +13,14 @@
 #   docker build --build-arg DOLI_REF=22.0.5 .
 #   docker build --build-arg DOLI_REPO=nikube/dolibarr --build-arg DOLI_REF=nikubepack .
 
-# Runtime built here on the official PHP image, no longer on dolibarr/dolibarr: that image
-# stopped rebuilding its -php8.2 tags for 22+ (2026-10-22), so a PHP security release never
-# reached us. The minor tag floats: every build takes the latest 8.2.x patch.
+# Runtime built here on the official PHP image, no longer on dolibarr/dolibarr, so a PHP
+# security release only needs a rebuild. The minor tag floats: every build takes the latest patch.
+# PHP_VERSION follows the official image of each Dolibarr major (the max its CI tests):
+# 21 = 8.3, 22 and 23 = 8.4, 24 and develop = 8.5; the CI matrix passes it.
 # The layers below mirror images/<version>/Dockerfile of Dolibarr/dolibarr-docker (7172183),
 # and runtime/ holds its docker-run.sh and docker-init.php unchanged: diff against upstream
 # from time to time, its fixes no longer come by themselves.
-# ponytail: one PHP for every ref; pass PHP_VERSION per matrix entry if a major needs another.
-ARG PHP_VERSION=8.2
+ARG PHP_VERSION=8.5
 FROM php:${PHP_VERSION}-apache-bookworm
 
 # Dolibarr sources: a tag, a branch or a commit sha of DOLI_REPO.
@@ -74,13 +74,20 @@ RUN mkdir -p /etc/apt/keyrings \
         default-mysql-client postgresql-client-${PG_MAJOR} vim-tiny cron poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 # ftp: Dolibarr FTP module + EDI/backup flows; bcmath: several modules assume it.
-# imap is compiled from the PHP sources: gone in 8.4 (PECL), to handle the day PHP_VERSION moves.
+# As upstream: OPcache is built into PHP from 8.5, IMAP moved to PECL in 8.4.
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
  && docker-php-ext-configure pgsql -with-pgsql \
  && docker-php-ext-configure ldap --with-libdir=lib/$(gcc -dumpmachine)/ \
- && docker-php-ext-configure imap --with-kerberos --with-imap-ssl \
- && docker-php-ext-install -j$(nproc) calendar intl mysqli pdo_mysql gd soap zip tidy opcache \
-        pdo_pgsql pgsql ldap imap ftp bcmath \
+ && docker-php-ext-install -j$(nproc) calendar intl mysqli pdo_mysql gd soap zip tidy \
+        pdo_pgsql pgsql ldap ftp bcmath \
+ && if php -r 'exit(PHP_VERSION_ID < 80500 ? 0 : 1);'; then docker-php-ext-install -j$(nproc) opcache; fi \
+ && if php -r 'exit(PHP_VERSION_ID >= 80400 ? 0 : 1);'; then \
+        pecl install --configureoptions 'with-kerberos="yes" with-imap-ssl="yes"' imap-1.0.3 \
+        && docker-php-ext-enable imap; \
+    else \
+        docker-php-ext-configure imap --with-kerberos --with-imap-ssl \
+        && docker-php-ext-install imap; \
+    fi \
  && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
  && sed -i 's/expose_php = On/expose_php = Off/' "$PHP_INI_DIR/php.ini"
 

@@ -46,7 +46,7 @@ Logs of the one-shot steps: `documents/generate-demo.log`, `documents/activate-m
 ## Build
 
 Nothing comes from the official image any more. `Dockerfile` starts from
-`php:${PHP_VERSION}-apache-bookworm` (8.2 by default, the latest patch at each build), installs
+`php:${PHP_VERSION}-apache-bookworm` (the latest patch at each build; `PHP_VERSION` follows the official image of each major: 8.3 for 21, 8.4 for 22 and 23, 8.5 for 24 and develop), installs
 the same extensions and Apache settings as the official image, and adds the code of `DOLI_REF`
 (tag, branch or commit sha) of `DOLI_REPO`. `runtime/` holds the official entrypoint
 (`docker-run.sh`, `docker-init.php`) copied unchanged from

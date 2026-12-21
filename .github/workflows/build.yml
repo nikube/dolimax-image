@@ -24,13 +24,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ["21.0.4", "22.0.5", "23.0.4", "24.0.4"]
+        # php = the PHP of the official image of that major (the max Dolibarr's CI tests).
         include:
-          - version: "24.0.4"
-            latest: true
-          - version: develop
-            repo: nikube/dolibarr
-            branch: nikubepack
+          - { version: "21.0.4", php: "8.3" }
+          - { version: "22.0.5", php: "8.4" }
+          - { version: "23.0.4", php: "8.4" }
+          - { version: "24.0.4", php: "8.5", latest: true }
+          - { version: develop, php: "8.5", repo: nikube/dolibarr, branch: nikubepack }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3
@@ -63,6 +63,7 @@ jobs:
           build-args: |
             DOLI_REPO=${{ steps.src.outputs.repo }}
             DOLI_REF=${{ steps.src.outputs.ref }}
+            PHP_VERSION=${{ matrix.php }}
           load: true
           tags: ${{ env.IMAGE }}:${{ matrix.version }}
       - name: Smoke test — boot, realistic demo, DMM installs + activation
@@ -86,6 +87,7 @@ jobs:
           build-args: |
             DOLI_REPO=${{ steps.src.outputs.repo }}
             DOLI_REF=${{ steps.src.outputs.ref }}
+            PHP_VERSION=${{ matrix.php }}
           push: true
           tags: ${{ steps.src.outputs.tags }}
           labels: |
