@@ -20,6 +20,8 @@ services:
       DOLI_INIT_DEMO_REALISTIC: "1"
       # DMM specs: hub name, owner/repo, git URL, spec@ref
       DOLI_EXTRA_MODULES: multifilter,nikube/adminer4dolibarr
+      # Optional: private repos, and no anonymous GitHub API quota (60/hour per IP).
+      DOLI_GITHUB_TOKEN: ${DOLI_GITHUB_TOKEN:-}
       DOLI_ACTIVATE_MODULES: modCron
     volumes:
       - documents:/var/www/documents

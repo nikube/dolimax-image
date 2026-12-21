@@ -67,6 +67,8 @@ jobs:
           load: true
           tags: ${{ env.IMAGE }}:${{ matrix.version }}
       - name: Smoke test — boot, realistic demo, DMM installs + activation
+        env:
+          DOLI_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # shared runner IPs exhaust the anonymous API quota
         run: |
           DOLIMAX_TAG=${{ matrix.version }} docker compose up -d
           for i in $(seq 1 120); do
